@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -13,7 +14,21 @@ st.set_page_config(page_title="表單數據監測", page_icon="📊", layout="wi
 
 
 def csv_export_url(sheet_url: str) -> str:
-    """Turn a Google Sheets URL into its CSV export URL."""
+    """Accept a normal Sheets URL or a published-to-web URL and return CSV."""
+    parsed = urlparse(sheet_url.strip())
+    if "/spreadsheets/d/e/" in parsed.path:
+        path = parsed.path.replace("/pubhtml", "/pub").rstrip("/")
+        query = parse_qs(parsed.query)
+        fragment_gid = re.search(r"(?:^|&)gid=(\d+)", parsed.fragment)
+        gid = (query.get("gid") or [None])[0] or (fragment_gid.group(1) if fragment_gid else None)
+        params = {"output": "csv", "single": "true"}
+        if gid:
+            params["gid"] = gid
+        return urlunparse(parsed._replace(path=path, query=urlencode(params), fragment=""))
+
+    if "/export" in parsed.path and parse_qs(parsed.query).get("format") == ["csv"]:
+        return sheet_url.strip()
+
     match = re.search(r"/spreadsheets/d/([\w-]+)", sheet_url)
     if not match:
         raise ValueError("找不到試算表 ID，請貼上 Google 試算表網址。")
@@ -50,7 +65,7 @@ except Exception:
 
 if not configured_sheets:
     st.warning("尚未設定資料來源。請由管理者在 Streamlit Cloud 的 App settings → Secrets 設定 GOOGLE_SHEETS。")
-    st.code('[GOOGLE_SHEETS]\n"表單名稱一" = "https://docs.google.com/spreadsheets/d/試算表ID/edit?gid=工作表ID"\n"表單名稱二" = "https://docs.google.com/spreadsheets/d/另一個試算表ID/edit?gid=工作表ID"', language="toml")
+    st.code('[GOOGLE_SHEETS]\n"表單名稱一" = "https://docs.google.com/spreadsheets/d/e/已發布ID/pub?output=csv&gid=0"\n"表單名稱二" = "https://docs.google.com/spreadsheets/d/e/另一個已發布ID/pub?output=csv&gid=0"', language="toml")
     st.stop()
 
 try:
